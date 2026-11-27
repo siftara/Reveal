@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pixel Reveal Animation</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, sans-serif; background:#111; color:#eee; margin:0; padding:12px; }
+  #stage { max-width:1100px; margin:0 auto; }
+  canvas#out { width:100%; aspect-ratio:16/9; background:#000; border-radius:8px; display:block; cursor:pointer; }
+  .panel { max-width:1100px; margin:12px auto 0; background:#1c1c1c; border-radius:10px; padding:12px; }
+  h2 { font-size:1rem; margin:0 0 4px; }
+  label { display:block; font-size:.8rem; margin:8px 0 4px; color:#aaa; }
+  input, select, button { font-size:1rem; padding:8px; border-radius:6px; border:1px solid #444; background:#262626; color:#eee; }
+  input[type=number], input[type=text], select { width:100%; }
+  button { cursor:pointer; background:#2f6fed; border-color:#2f6fed; margin:8px 6px 0 0; }
+  button.secondary { background:#262626; border-color:#444; }
+  button.danger { background:#b3261e; border-color:#b3261e; }
+  button.add { background:#1f7a3d; border-color:#1f7a3d; }
+  button.sub { background:#7a4a1f; border-color:#7a4a1f; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; }
+  .check { display:flex; align-items:center; gap:8px; margin-top:10px; font-size:.9rem; }
+  .check input { width:auto; }
+  .note { font-size:.8rem; color:#999; margin-top:10px; }
+  .row { display:flex; gap:8px; align-items:end; }
+  .row > div { flex:1; }
+  body.hidden-ui .panel { display:none; }
+  body.hidden-ui { padding:0; }
+  body.hidden-ui canvas#out { border-radius:0; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="out" width="1280" height="720"></canvas></div>
+
+<!-- LIVE PIXEL TOOLS -->
+<div class="panel" id="tools">
+  <h2>Add / remove pixels live</h2>
+  <div id="live" class="note" style="margin:0 0 4px">Load an image to begin.</div>
+  <div>
+    <button class="add" data-n="10">+10</button>
+    <button class="add" data-n="100">+100</button>
+    <button class="add" data-n="1000">+1,000</button>
+    <button class="add" data-n="10000">+10,000</button>
+    <button class="add" data-pct="1">+1%</button>
+    <button class="add" data-pct="5">+5%</button>
+  </div>
+  <div>
+    <button class="sub" data-n="-10">−10</button>
+    <button class="sub" data-n="-100">−100</button>
+    <button class="sub" data-n="-1000">−1,000</button>
+    <button class="sub" data-n="-10000">−10,000</button>
+    <button class="sub" data-pct="-1">−1%</button>
+    <button class="sub" data-pct="-5">−5%</button>
+  </div>
+  <div class="row">
+    <div><label>Custom amount (e.g. today's like count)</label><input type="number" id="custom" min="0" placeholder="250"></div>
+    <div style="flex:0 0 auto"><button id="customAdd" class="add">Add</button><button id="customSub" class="sub">Remove</button></div>
+  </div>
+  <div class="note">Shortcuts: <b>1</b>/<b>2</b>/<b>3</b>/<b>4</b> add 10 / 100 / 1,000 / 10,000. Hold <b>Shift</b> to remove instead. <b>Space</b> start/pause. <b>H</b> hide/show controls (so the shortcuts work while the panels are hidden for streaming).</div>
+</div>
+
+<div class="panel" id="panel">
+  <label>Secret image (stays on your device)</label>
+  <input type="file" id="file" accept="image/*">
+
+  <div class="grid">
+    <div><label>Mode</label>
+      <select id="mode">
+        <option value="timed">Timed reveal + manual pixels</option>
+        <option value="manual">Manual pixels only</option>
+      </select></div>
+    <div><label>Duration (minutes, timed mode)</label><input type="number" id="dur" value="60" min="0.1" step="any"></div>
+    <div><label>Pixel resolution (width)</label><input type="number" id="res" value="128" min="16" max="512"></div>
+    <div><label>Shuffle seed</label><input type="text" id="seed" value="round1"></div>
+    <div><label>Reveal order</label>
+      <select id="order">
+        <option value="random">Random scatter</option>
+        <option value="down">Top to bottom</option>
+        <option value="center">Center outward</option>
+      </select></div>
+    <div><label>Speed curve (timed mode)</label>
+      <select id="curve">
+        <option value="linear">Steady</option>
+        <option value="slowstart">Slow start, speeds up</option>
+        <option value="slowend">Fast start, slows down</option>
+      </select></div>
+    <div><label>Video size</label>
+      <select id="size"><option value="1280x720">1280×720</option><option value="1920x1080">1920×1080</option></select></div>
+  </div>
+
+  <div class="check"><input type="checkbox" id="overlay" checked><span>Show progress text on video</span></div>
+
+  <button id="load">Load image</button>
+  <button id="start" class="secondary">Start</button>
+  <button id="pause" class="secondary">Pause</button>
+  <button id="restart" class="secondary">Restart</button>
+  <button id="answer" class="danger">Reveal answer</button>
+  <br>
+  <button id="rec" class="secondary">Start recording</button>
+  <button id="full" class="secondary">Fullscreen</button>
+  <button id="hide" class="secondary">Hide controls</button>
+
+  <div class="note" id="status">Choose an image and press Load image.</div>
+  <div class="note">Tap the video (or press H) to bring controls back. Keep this tab visible while recording or streaming, since browsers slow down hidden tabs. For a live stream, capture this browser window in OBS (Window Capture) or screen-share it. This page also works by saving it and double-clicking the file.</div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const out = $('out'), octx = out.getContext('2d');
+const tmp = document.createElement('canvas'), tctx = tmp.getContext('2d');
+let W = 0, H = 0, src = null, order = null, rev = null;
+let shown = 0, elapsed = 0, bonus = 0, running = false, last = performance.now(), durMs = 3600000;
+
+function hash(s) { let h = 1779033703 ^ s.length; for (let i = 0; i < s.length; i++) { h = Math.imul(h ^ s.charCodeAt(i), 3432918353); h = h << 13 | h >>> 19; } return h >>> 0; }
+function rng(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+function buildOrder(mode, seed) {
+  const n = W * H, arr = Uint32Array.from({ length: n }, (_, i) => i);
+  if (mode === 'down') return arr;
+  const r = rng(hash(seed));
+  if (mode === 'center') {
+    const cx = W / 2, cy = H / 2, key = new Float32Array(n);
+    for (let i = 0; i < n; i++) { const x = i % W, y = (i / W) | 0; key[i] = Math.hypot(x - cx, y - cy) + r() * 3; }
+    return arr.sort((a, b) => key[a] - key[b]);
+  }
+  for (let i = n - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; }
+  return arr;
+}
+
+const isManual = () => $('mode').value === 'manual';
+function curve(p) {
+  const c = $('curve').value;
+  if (c === 'slowstart') return p * p;
+  if (c === 'slowend') return 1 - (1 - p) * (1 - p);
+  return p;
+}
+function timedTarget() {
+  if (!src || isManual()) return 0;
+  return Math.floor(W * H * curve(Math.min(1, elapsed / durMs)));
+}
+function setStatus(t) { $('status').textContent = t; }
+
+function loadImage(dataUrl) {
+  const img = new Image();
+  img.onload = () => {
+    const res = Math.min(512, Math.max(16, +$('res').value || 128));
+    W = res; H = Math.max(1, Math.round(res * img.height / img.width));
+    tmp.width = W; tmp.height = H;
+    tctx.drawImage(img, 0, 0, W, H);
+    src = tctx.getImageData(0, 0, W, H).data;
+    rev = tctx.createImageData(W, H);
+    for (let i = 3; i < rev.data.length; i += 4) rev.data[i] = 255;
+    tctx.putImageData(rev, 0, 0);
+    resetState();
+    setStatus(`Loaded ${W}×${H} (${(W * H).toLocaleString()} pixels). ` + (isManual() ? 'Add pixels with the green buttons.' : 'Press Start, or add pixels any time.'));
+  };
+  img.src = dataUrl;
+}
+
+function resetState() {
+  if (!src) return;
+  for (let i = 0; i < rev.data.length; i += 4) { rev.data[i] = rev.data[i + 1] = rev.data[i + 2] = 0; }
+  tctx.putImageData(rev, 0, 0);
+  order = buildOrder($('order').value, $('seed').value || 'round1');
+  shown = 0; elapsed = 0; bonus = 0; running = false;
+  durMs = Math.max(0.1, +$('dur').value || 60) * 60000;
+}
+
+// Add (positive) or remove (negative) pixels on top of the timed reveal
+function addPixels(n) {
+  if (!src || !n) return;
+  const t = timedTarget();
+  bonus = Math.max(-t, Math.min(W * H - t, bonus + n));
+  update();
+}
+
+function update() {
+  if (!src) return;
+  const total = W * H;
+  let target = Math.max(0, Math.min(total, timedTarget() + bonus));
+  if (!isManual() && elapsed >= durMs) target = total;
+  if (target !== shown) {
+    const d = rev.data;
+    if (target > shown) {
+      for (let k = shown; k < target; k++) { const q = order[k] * 4; d[q] = src[q]; d[q + 1] = src[q + 1]; d[q + 2] = src[q + 2]; }
+    } else {
+      for (let k = shown - 1; k >= target; k--) { const q = order[k] * 4; d[q] = d[q + 1] = d[q + 2] = 0; }
+    }
+    shown = target;
+    tctx.putImageData(rev, 0, 0);
+  }
+  if (!isManual() && elapsed >= durMs) running = false;
+  $('live').textContent = `${shown.toLocaleString()} of ${total.toLocaleString()} pixels revealed` + (bonus ? ` (manual ${bonus > 0 ? '+' : ''}${bonus.toLocaleString()})` : '');
+}
+
+$('load').onclick = () => {
+  const f = $('file').files[0];
+  if (!f) { setStatus('Choose an image first.'); return; }
+  const r = new FileReader(); r.onload = () => loadImage(r.result); r.readAsDataURL(f);
+};
+$('start').onclick = () => { if (!src) return; durMs = Math.max(0.1, +$('dur').value || 60) * 60000; last = performance.now(); running = !isManual(); };
+$('pause').onclick = () => { running = false; };
+$('restart').onclick = () => resetState();
+$('answer').onclick = () => { if (!src) return; if (isManual()) bonus = W * H; else elapsed = durMs; running = false; update(); };
+
+// Live pixel tools
+document.querySelectorAll('#tools button[data-n]').forEach(b => b.onclick = () => addPixels(+b.dataset.n));
+document.querySelectorAll('#tools button[data-pct]').forEach(b => b.onclick = () => addPixels(Math.round(W * H * (+b.dataset.pct) / 100)));
+$('customAdd').onclick = () => { const v = parseInt($('custom').value, 10); if (v > 0) addPixels(v); };
+$('customSub').onclick = () => { const v = parseInt($('custom').value, 10); if (v > 0) addPixels(-v); };
+
+function fmt(ms) {
+  const s = Math.max(0, Math.ceil(ms / 1000)), h = (s / 3600) | 0, m = ((s % 3600) / 60) | 0, x = s % 60;
+  return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0');
+}
+
+function render() {
+  const [ow, oh] = $('size').value.split('x').map(Number);
+  if (out.width !== ow) { out.width = ow; out.height = oh; }
+  octx.fillStyle = '#000'; octx.fillRect(0, 0, out.width, out.height);
+  if (!src) return;
+  const bar = $('overlay').checked;
+  const s = Math.min(out.width / W, out.height / H) * (bar ? 0.92 : 1);
+  const dw = W * s, dh = H * s, dx = (out.width - dw) / 2, dy = (out.height - dh) / 2 - (bar ? out.height * 0.03 : 0);
+  octx.imageSmoothingEnabled = false;
+  octx.drawImage(tmp, dx, dy, dw, dh);
+  if (bar) {
+    const pct = (shown / (W * H) * 100).toFixed(1);
+    const fs = Math.round(out.height * 0.045);
+    octx.font = `600 ${fs}px system-ui, sans-serif`;
+    octx.textAlign = 'center'; octx.fillStyle = '#fff';
+    octx.shadowColor = 'rgba(0,0,0,.8)'; octx.shadowBlur = 6;
+    const txt = isManual() ? `${pct}% revealed` : `${pct}% revealed  |  ${fmt(durMs - elapsed)} left`;
+    octx.fillText(txt, out.width / 2, out.height - fs * 0.6);
+    octx.shadowBlur = 0;
+  }
+}
+
+function tick(ts) {
+  if (running) elapsed += ts - last;
+  last = ts;
+  update(); render();
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+// Recording to a video file (feature-detected)
+let rec = null, chunks = [];
+if (!window.MediaRecorder || !out.captureStream) { $('rec').style.display = 'none'; }
+$('rec').onclick = () => {
+  if (rec && rec.state === 'recording') { rec.stop(); return; }
+  const types = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4'];
+  const mime = types.find(t => MediaRecorder.isTypeSupported(t));
+  rec = new MediaRecorder(out.captureStream(30), mime ? { mimeType: mime, videoBitsPerSecond: 6000000 } : {});
+  chunks = [];
+  rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+  rec.onstop = () => {
+    const type = rec.mimeType || 'video/webm', blob = new Blob(chunks, { type });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+    a.download = 'pixel-reveal.' + (type.includes('mp4') ? 'mp4' : 'webm');
+    document.body.appendChild(a); a.click(); a.remove();
+    $('rec').textContent = 'Start recording';
+  };
+  rec.start(1000);
+  $('rec').textContent = 'Stop recording & save';
+};
+
+// Fullscreen, hide controls, keyboard shortcuts
+$('full').onclick = () => { const el = $('stage'); (el.requestFullscreen || el.webkitRequestFullscreen || (() => setStatus('Fullscreen not supported here.'))).call(el); };
+$('hide').onclick = () => document.body.classList.add('hidden-ui');
+out.onclick = () => document.body.classList.remove('hidden-ui');
+document.addEventListener('keydown', e => {
+  const tag = (e.target.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
+  if (e.code === 'KeyH') { document.body.classList.toggle('hidden-ui'); return; }
+  if (e.code === 'Space') { e.preventDefault(); if (running) running = false; else $('start').onclick(); return; }
+  const amounts = { Digit1: 10, Digit2: 100, Digit3: 1000, Digit4: 10000 };
+  if (amounts[e.code]) addPixels(e.shiftKey ? -amounts[e.code] : amounts[e.code]);
+});
+</script>
+</body>
+</html>
